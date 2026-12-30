@@ -8,6 +8,8 @@
 | hang | 105 | integral, first, low | integral |
 | tongue | 68 | classic, octave, overtone, mini | octave-amara |
 
+See [two-sided layouts and measured timbres](calibration.md) for separate top and bottom note addresses.
+
 ## Locate the exact instrument
 
 `--scales` lists all entries. Filter by name, family, source key or note. `--tables --out output` creates an expanded CSV with pitches, frequencies at 440 and 432 Hz, and tabs. Field 0 is the first entry, usually the Ding on a handpan. Indices describe score order rather than physical orientation. Layouts can contain lower notes after the top fields.

@@ -1,0 +1,7 @@
+{
+  "instrument":"handpan","tone":"ember","scale":"E Amara 20",
+  "fields":["top:0","top:1","bottom:C3","bottom:D3"],
+  "strokes":["open","soft","thumb","gu","guing","shell"],
+  "velocities":[48,88,116],"roundRobin":2,"seed":57,
+  "sustain":1.08,"bloom":1,"spread":1.1,"bottomBrightness":0.78
+}

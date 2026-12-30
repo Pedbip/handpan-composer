@@ -1,8 +1,13 @@
 """Synthetic strikes and diffuse stereo room. No recordings or external IRs."""
 
+import json
+
 import numpy as np
-from scales import number
+from scales import ROOT, number
 from scipy.signal import butter, oaconvolve, sosfilt
+
+PROFILES = json.loads((ROOT / "assets/profiles.json").read_text(encoding="utf-8-sig"))
+
 
 SR = 48000
 # time to -60 dB at A3, octave, twelfth, upper edge, body, spectral beating in Hz, contact
@@ -47,6 +52,8 @@ STROKES = (
     "octave",
     "fifth",
     "gu",
+    "guing",
+    "shell",
     "mallet",
     "felt",
     "rubber",
@@ -129,6 +136,58 @@ def noise_hit(rng, style):
     )
 
 
+def target(profile, pitch):
+    fields = PROFILES[profile]["fields"]
+    keys = sorted(map(int, fields))
+    # Interpolate in semitones, clamping beyond the recorded register.
+    return {
+        c: float(np.interp(pitch, keys, [fields[str(k)][c] for k in keys]))
+        for c in fields[str(keys[0])]
+    }
+
+
+def singing(patch, tech):
+    return patch["instrument"] != "tongue" and tech not in AUX + (
+        "rim",
+        "slap",
+        "gu",
+        "guing",
+        "shell",
+        "mute",
+    )
+
+
+def project(y, patch, idx, tech):
+    """Short, frequency-dependent side reflections. The mono sum keeps the dry attack."""
+    if not singing(patch, tech) or not patch["spread"]:
+        return y
+    # The same field keeps its spatial signature across repeated strokes.
+    z = filt(filt(y, 105, "highpass"), 5200)
+    side = np.zeros_like(y)
+    for k, (ms, gain) in enumerate(
+        (
+            (0.78, 0.12),
+            (2.73, -0.10),
+            (5.8, 0.105),
+            (9.34, 0.08),
+            (16.7, -0.065),
+            (24.6, 0.045),
+        )
+    ):
+        delay = round(SR * 0.001 * (ms + 0.09 * ((idx * (k + 2)) % 7)))
+        side[delay:] += gain * z[:-delay]
+    # Avoid a narrow comb-filter notch removing all the width at one pitch.
+    n = min(len(y), round(SR * 0.18))
+    ratio = np.sqrt(np.mean(side[:n] ** 2) / max(1e-16, np.mean(y[:n] ** 2)))
+    side *= (
+        np.clip(0.17 / max(ratio, 0.001), 0.48, 2.2)
+        * patch["spread"]
+        * (-1 if idx % 2 else 1)
+    )
+    side[-300:] *= np.linspace(1, 0, 300)
+    return np.column_stack((y + side, y - side))
+
+
 def strike(f, base, v, tech, idx, patch, rng):
     """Mode splitting and delayed energy transfer model the bloom after contact."""
     if tech in AUX:
@@ -144,6 +203,35 @@ def strike(f, base, v, tech, idx, patch, rng):
         * (1 - 0.85 * patch["damper"])
     )
     bright = (0.45 + 0.77 * v) * patch["brightness"]
+    if idx in patch.get("bottomFields", []) and tech not in ("gu", "guing", "shell"):
+        bright *= patch["bottomBrightness"]
+    measured = "profile" in patch and tech not in (
+        "slap",
+        "rim",
+        "gu",
+        "guing",
+        "shell",
+    )
+    if measured:
+        m = target(patch["profile"], patch["fields"][idx])
+        # Early spectral levels are ratios to the fundamental. Limit bleed from the scale test.
+        octave = 10 ** (np.clip(m["h2"], -45, 4) / 20) * 1.13
+        fifth = 10 ** (np.clip(m["h3"], -50, 2) / 20) * 1.32
+        click = float(
+            np.clip(
+                10 ** ((m["attack"] + 18) / 20),
+                0.025 if patch["profile"] == "shellopan" else 0.13,
+                2.6,
+            )
+        )
+        edge = min(edge, 0.15 if tongue else 0.25)
+        if "decay" in m:
+            duration = (
+                np.clip(3 * m["decay"], 0.6, 14)
+                * (0.72 + 0.39 * v)
+                * patch["sustain"]
+                * (1 - 0.85 * patch["damper"])
+            )
     if tech in ("soft", "felt"):
         click *= 0.4
         bright *= 0.48
@@ -157,10 +245,17 @@ def strike(f, base, v, tech, idx, patch, rng):
         click *= 0.74
         bright *= 0.86
         duration *= 1.14
+    if measured and tech in ("rubber", "mallet"):
+        duration /= 1.14
     if tech == "mute":
         duration *= 0.11
+    if tech == "shell":
+        duration = 0.5
+    if tech == "guing":
+        duration = 1.85
     if tech in ("rim", "slap", "gu"):
         duration = 0.61 if tech != "gu" else 1.36
+    bloom = patch["bloom"] if singing(patch, tech) else 0
     y = np.zeros(int(SR * min(20, max(0.45, duration * 1.23))), dtype=np.float64)
 
     def mode(hz, gain, rt, rise=0.002, split=0, bend=0.0):
@@ -171,6 +266,9 @@ def strike(f, base, v, tech, idx, patch, rng):
         phase = TAU * hz * (t + bend * 0.021 * (1 - np.exp(-t / 0.021))) + rng.uniform(
             -0.44, 0.44
         )
+        if bloom:
+            # The modes of the shell reach their peaks at different times.
+            phase += bloom * (2.1 * np.sin(hz * 0.071 + idx) if hz > f * 1.1 else 0)
         wave = np.sin(phase)
         if split:
             wave = 0.80 * wave + 0.20 * np.sin(phase + TAU * split * t + 0.23)
@@ -180,10 +278,33 @@ def strike(f, base, v, tech, idx, patch, rng):
     cavity = patch.get("guHz", max(50, min(136, base * 0.52)))
     if patch.get("plug", False):
         body *= 0.2
-    if tech == "gu":
-        mode(cavity, 1.5, 1.1, 0.005, bend=0.049)
-        mode(cavity * 2, 0.52, 0.51)
-        mode(cavity * 4.01, 0.18, 0.48)
+    if tech == "guing":
+        mode(base * 4, 0.8, 1.44, 0.002, 1.43)
+        mode(base * 4 * 2 ** (3 / 12), 0.28, 1.02, 0.001)
+        mode(base * 4 * 2 ** (4 / 12), 0.19, 0.86, 0.001)
+        mode(cavity, 0.17, 0.35)
+    elif tech == "shell":
+        for freq, level in (
+            (cavity, 0.71),
+            (181, 0.48),
+            (328, 0.32),
+            (582, 0.24),
+            (921, 0.16),
+        ):
+            mode(freq, level, 0.28, 0.001, bend=0.034)
+        click *= 1.65
+    elif tech == "gu":
+        gu = PROFILES.get(patch.get("profile"), {}).get("gu")
+        level = 0.33 if patch.get("plug", False) else 1.5
+        if gu:
+            mode(cavity, level, 3 * gu["decay"], 0.005, bend=0.028)
+            for k in (2, 3):
+                mode(cavity * k, level * 10 ** (gu[f"h{k}"] / 20), 0.65)
+            click = 10 ** ((gu["attack"] + 18) / 20)
+        else:
+            mode(cavity, level, 1.1, 0.005, bend=0.049)
+            mode(cavity * 2, 0.52, 0.51)
+            mode(cavity * 4.01, 0.18, 0.48)
     elif tech in ("rim", "slap"):
         for freq, level in [
             (183, 0.43),
@@ -205,20 +326,51 @@ def strike(f, base, v, tech, idx, patch, rng):
         main = 0.11 if high else 1
         if high:
             octave, fifth = (0.17, 1.02) if tech == "fifth" else (1.04, 0.13)
-        if idx == 0:
+        if idx == 0 and not measured:
             body *= 1.68
             octave *= 1.17
+        # Less of the hard, pitch-swept impact at the listener's centre.
+        contact += bloom * (0.0021 if inst == "hang" else 0.00125)
+        body *= 1 - 0.80 * bloom
+        edge *= 1 - 0.48 * bloom
+        click *= 1 - 0.55 * bloom
         d = beat * (0.75 + 0.46 * v) * rng.uniform(0.92, 1.08)
-        mode(f, main, duration, contact, d * 0.64, 0.006 * v if tongue else 0.014 * v)
+        # The centre vibrates first. The octave and twelfth build more slowly.
+        strength = np.hypot(octave, fifth) * bright
+        # Keep the score fundamental. Only upper modes carry measured detuning.
+        h2, h3 = 2 * f + 0.13, 3 * f - 0.21
+        if bloom:
+            cents = m if measured else {}
+            h2 += bloom * (
+                2 * f * 2 ** (np.clip(cents.get("cents2", -5), -25, 25) / 1200) - h2
+            )
+            h3 += bloom * (
+                3 * f * 2 ** (np.clip(cents.get("cents3", 4), -25, 25) / 1200) - h3
+            )
+        transfer = bloom * min(1, strength)
+        normal = (1 + strength**2) ** (-0.5 * bloom) if not high else 1
         mode(
-            2 * f + 0.13, octave * bright, duration * 0.81, contact * 1.62, d, 0.005 * v
+            f,
+            main,
+            duration,
+            contact - 0.001 * bloom,
+            d * 0.64,
+            0.006 * v if tongue else (0.014 - 0.009 * bloom) * v,
         )
         mode(
-            3 * f - 0.21,
+            h2,
+            octave * bright,
+            duration * (0.81 + 0.17 * bloom),
+            contact * 1.62 + 0.011 * transfer,
+            d * (1 + 2.85 * bloom),
+            0.005 * v,
+        )
+        mode(
+            h3,
             fifth * bright,
-            duration * 0.53,
-            contact * 1.16,
-            -1.6 * d,
+            duration * (0.53 + 0.26 * bloom),
+            contact * 1.16 + 0.008 * transfer,
+            -(1.6 + 2.4 * bloom) * d,
             0.008 * v,
         )
         # Shell and tongue flexural modes are intentionally inharmonic.
@@ -247,15 +399,51 @@ def strike(f, base, v, tech, idx, patch, rng):
                 contact * 0.48,
                 bend=0.009,
             )
-        mode(cavity, body, 0.51, 0.002, bend=0.07)
+        mode(cavity, body, 0.51, 0.002 + 0.004 * bloom, bend=0.07)
         mode(512.4, click * 0.14, 0.112, 0.0008, bend=0.017)
         mode(879.1, click * 0.09, 0.088, 0.0008, bend=0.013)
         mode(base * 1.013, body * 0.45, 0.32, 0.003)
-        mode(1.24 * f, click * 0.45, 0.065, 0.0009, bend=0.47)
+        mode(1.24 * f, click * 0.45 * (1 - 0.75 * bloom), 0.065, 0.0009, bend=0.47)
+        if bloom:
+            # A quiet cluster of short flexural resonances keeps the upper
+            # spectrum alive after the finger has left the metal.
+            for ratio, gain in (
+                (5.63, 0.067),
+                (7.56, 0.055),
+                (9.18, 0.038),
+                (11.2, 0.025),
+            ):
+                mode(
+                    f * ratio,
+                    click * gain * bloom * bright,
+                    min(duration, 0.58),
+                    0.004,
+                    beat * 3,
+                )
+        if bloom and patch["coupling"]:
+            # Let other fields answer quietly at their actual tuning, including lower fields.
+            others = sorted(
+                {h for h in patch["hz"] if abs(h - f) > 3},
+                key=lambda h: abs(np.log2(h / f)),
+            )
+            for h in dict.fromkeys(
+                ([base] if idx and abs(base - f) > 3 else []) + others[:3]
+            ):
+                level = (0.108 if h == base else 0.065) / normal
+                mode(
+                    h,
+                    level * bloom * patch["coupling"],
+                    duration * 0.74,
+                    0.016,
+                    beat * 0.43,
+                )
         if idx and abs(f - 2 * base) > 3:
             mode(base * 2, 0.055 * patch["coupling"], duration * 0.53, 0.032, 1.3)
     n = min(len(y), round(0.09 * SR))
     t = np.arange(n) / SR
+    if bloom:
+        # Distribute the contact noise over the onset instead of a single spike.
+        click *= (1 + 0.35 * bloom) if measured else 1
     tap = filt(
         rng.standard_normal(n), [330, min(14000, 1300 + bright * 3400)], "bandpass"
     )
@@ -264,8 +452,10 @@ def strike(f, base, v, tech, idx, patch, rng):
         * (0.48 + 0.6 * v)
         * 0.78
         * tap
-        * (1 - np.exp(-t / 0.00046))
-        * np.exp(-t / (contact + 0.0034))
+        * (1 - np.exp(-t / (0.00046 + 0.0028 * bloom)))
+        * np.exp(-t / (contact + 0.0034 + 0.005 * bloom))
     )
     y[-300:] *= np.linspace(1, 0, 300)
+    if bloom:
+        y *= normal
     return y * v**1.3 * rng.uniform(0.965, 1.035)

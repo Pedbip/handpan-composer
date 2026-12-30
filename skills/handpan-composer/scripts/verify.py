@@ -4,11 +4,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+import faces
 import mido
 import numpy as np
 import soundfile as sf
-from handpan import arrange, audition, bank_export, patch, read, render
-from metal import PATCHES, SR, STROKES, room, space, strike
+from handpan import arrange, audition, bank_export, patch, read, render, sampled, save
+from metal import PATCHES, PROFILES, SR, STROKES, project, room, space, strike
 from scales import CATALOG, MODES, ROOT, mapping, table
 
 
@@ -66,6 +67,183 @@ def check():
     )
 
 
+def check_projection():
+    p = patch(
+        {"instrument": "hang", "profile": "freepats", "notes": ["A3", "D4", "G4"]}, 440
+    )
+    for i, f in enumerate(p["hz"]):
+        y = strike(f, 220, 0.65, "open", i, p, np.random.default_rng(35))
+        stereo = project(y, p, i, "open")
+        assert np.allclose(stereo.mean(axis=1), y)
+        assert np.array_equal(y, project(y, {**p, "spread": 0}, i, "open"))
+        assert np.array_equal(y, project(y, p, i, "slap"))
+        assert 0.70 < np.corrcoef(stereo[:1920].T)[0, 1] < 0.9999
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        save(folder / "bank.json", {"match": "pitch", "hz": [220, 440], "guHz": 73.416})
+        x = np.zeros((2400, 2))
+        x[100, 0] = 0.25
+        x[240, 1] = 0.42
+        sf.write(folder / "1-open-90.wav", x, SR, subtype="FLOAT")
+        sf.write(folder / "0-gu-90.wav", x, SR, subtype="FLOAT")
+        recipe = {"notes": ["C3", "A4", "A4"], "bottomFields": [2], "bank": "test"}
+        t = patch(recipe, 440)
+        for i, tech in [(1, "open"), (2, "open"), (0, "gu")]:
+            assert np.allclose(sampled(folder, t, i, tech, 90 / 127), x)
+        assert t["guHz"] == 73.416
+        try:
+            sampled(folder, t, 0, "open", 0.6)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unexpected pitch substitution")
+        recipe.update(
+            bars=[[[0, "bottom:A4", 0.6, "open", 0.04]]], accessories={"buzz": 0.1}
+        )
+        y = render(
+            {"tracks": [recipe], "reverb": "dry"},
+            folder / "gate",
+            banks={"test": folder},
+        )
+        assert np.isfinite(y).all() and not y[2000:].any()
+    print("Dry projection, mono sum, stereo capture, exact pitch, Gu and gates passed")
+
+
+def check_banks_and_clock():
+    from banks import selection
+    from session import prepare
+
+    piece = read(ROOT / "assets/lanterns.json")
+    hp, om, st, _ = prepare(piece, arrange)
+    assert om["stylophone"] == st and hp["seconds"] == om["seconds"]
+    assert om["bars"][2]["endBpm"] == 96 and "seconds" not in piece
+    for k, x in (("bpm", 93), ("a4", 445), ("meter", 3)):
+        try:
+            prepare({**piece, "stylophone": {**piece["stylophone"], k: x}}, arrange)
+        except ValueError:
+            continue
+        raise AssertionError(k)
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp) / "kit"
+        data = selection(
+            "full",
+            {
+                "notes": ["D3", "A3"],
+                "bottomFields": [1],
+                "fields": ["bottom:0"],
+                "velocities": [87],
+                "roundRobin": 2,
+                "sustain": 0.2,
+            },
+        )
+        bank_export(data, folder)
+        info = read(folder / "bank.json")
+        assert len(info["files"]) == 2 * len(STROKES)
+        t = patch(read(folder / "example.json")["tracks"][0], 440)
+        for tech in STROKES:
+            a, b, c = [sampled(folder, t, 1, tech, 0.65) for _ in range(3)]
+            assert np.array_equal(a, c) and not np.array_equal(a, b), tech
+        assert {item["position"] for item in info["files"]} == {
+            "bottom:0",
+            "bottom:gu",
+            "bottom:guing",
+            "bottom:shell",
+            "top:0",
+        }
+        try:
+            bank_export(data, folder)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("Bank overwritten")
+        for params in [
+            {"velocities": [0]},
+            {"roundRobin": 0},
+            {"fields": ["top:A3"]},
+            {"strokes": ["invalid"]},
+        ]:
+            try:
+                bank_export({**data, **params}, Path(temp) / "bad")
+            except ValueError:
+                continue
+            raise AssertionError(params)
+    print("Multi-stroke banks, rotating takes and shared clock passed")
+
+
+def check_faces():
+    for scale in faces.BOTTOM:
+        t = patch({"scale": scale}, 440)
+        assert len(t["bottomFields"]) > 0
+        assert [faces.resolve(t, x) for x in t["positions"]] == list(
+            range(len(t["fields"]))
+        )
+    t = patch({"scale": "E Amara 20"}, 440)
+    assert len(t["topFields"]) == 13
+    assert [
+        faces.resolve(t, "bottom:" + n)
+        for n in ["C3", "D3", "F#3", "G3", "A3", "C4", "C5"]
+    ] == list(range(13, 20))
+    x = patch({"notes": ["D3", "A3", "A3"], "bottomFields": [2]}, 440)
+    assert faces.resolve(x, "bottom:A3") == 2 and faces.resolve(x, "top:A3") == 1
+    for bad in ["top:C3", "bottom:E3", "bottom:7", "top:13", "left:0"]:
+        try:
+            faces.resolve(t, bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    for bad in [
+        {"bottomFields": [12]},
+        {"profile": "freepats"},
+        {"bottomFields": [1, 1]},
+    ]:
+        try:
+            patch(bad, 440)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    for group, meta in PROFILES.items():
+        track = patch(
+            {"instrument": meta["instrument"], "profile": group, "notes": ["A3"]}, 440
+        )
+        y = strike(220, 220, 0.7, "open", 0, track, np.random.default_rng(1))
+        assert np.isfinite(y).all() and abs(y).max() > 0.1
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp) / "faces"
+        score = {
+            "reverb": "dry",
+            "tracks": [
+                {
+                    "scale": "E amara 20",
+                    "bars": [
+                        [
+                            [0, ["top:3", "bottom:0"]],
+                            [1, "gu"],
+                            [2, "shell"],
+                            [3, "bottom:guing"],
+                        ]
+                    ],
+                }
+            ],
+        }
+        x = render(score, base)
+        assert len(x) > 4 * SR
+        events = [m for m in mido.MidiFile(str(base) + ".mid") if m.type == "marker"]
+        assert [m.text for m in events] == [
+            "top:3",
+            "bottom:0",
+            "bottom:gu",
+            "bottom:shell",
+            "bottom:guing",
+        ]
+        assert all(
+            m.text in Path(str(base) + ".tabs.txt").read_text(encoding="utf-8")
+            for m in events
+        )
+        both = read(ROOT / "assets/two-faces.json")
+        assert arrange(both)[2] == 38
+    print(f"{len(faces.BOTTOM)} two-sided maps and {len(PROFILES)} profiles passed")
+
+
 def exports(folder):
     base = Path(folder) / "timing"
     score = {
@@ -119,4 +297,7 @@ def exports(folder):
 
 if __name__ == "__main__":
     check()
+    check_faces()
+    check_projection()
+    check_banks_and_clock()
     exports(sys.argv[1] if len(sys.argv) > 1 else "output/test")

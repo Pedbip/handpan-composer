@@ -20,9 +20,11 @@ One to fifteen tracks. Each track has `bars` containing arrays of hits. Use `[]`
 
 The default end is the longest bar sequence plus `tail` seconds, normally at least 3.8 seconds or the room decay. `seconds` fixes the total duration, including `fade` (default up to 0.42 s). The renderer rejects attacks after the end. Short totals truncate releases. For a constant tempo, BPM = 60 × bars × quarters per bar / (seconds − tail).
 
-For Omnichord and Stylophone sessions, copy the same meter, BPM, compatible tempo changes, A4 and seconds. Use the printed hit times and align WAVs at zero in the editor. The shared clock follows Omnichord's conventions. Their score formats and instruments use separate renderers.
+For Omnichord and Stylophone sessions, use [Play together](ensemble.md). A joint score can share meter, BPM, tempo changes, A4 and duration across the three engines. The renderer exports the mix, separate player WAVs and combined MIDI.
 
 ## Hit and field syntax
+
+For side-specific addresses, lower controls, measured profiles or multi-take playback see [two faces and calibration](calibration.md).
 
 `[beat,field,velocity,stroke,gate]` requires only the first two values. A field is an integer index, pitch string with octave, or list for simultaneous strikes. For repeated pitches, address the individual field by index. Velocity 0.001–1 defaults to 0.7. Gate in quarters damps a single strike, leaving the room tail. Repeat hits at small offsets for a roll. Limit simultaneous strikes to two per player for ordinary playing.
 
@@ -48,6 +50,8 @@ The renderer targets −17 LUFS subject to 0.83 sample peak. It writes 48 kHz st
 
 ## Recorded and generated banks
 
+Read [Create samples from scratch](samples.md) for single strikes, all gestures, all 13 timbres, per-side selection, custom velocities and alternating takes.
+
 Run `python scripts/handpan.py --make-bank assets/bank.json --out output/my-bank` for three dry velocity layers per field. Use an unused directory. Each recipe is a track without bars. To play it, add `"bank":"my"` to the matching track and pass `--samples my=output/my-bank`. Repeat the flag for other named banks.
 
-For personal recordings, work on a separate copy. Keep `bank.json` with the ordered `hz` array. Replace the generated audio with your own dry WAV or FLAC files named `FIELD-STROKE-VELOCITY.wav`, for example `0-open-82.wav`. Remove unused synthetic layers from that copy if playback must be recording-only. Each stroke needs at least one matching layer, velocity 1–127. Nearest velocity is scaled, stereo is folded to mono, and audio is resampled to 48 kHz. Keep consistent recording gain and trim leading silence. Layout or tuning mismatches fail. Bank playback replaces the synthesized strike including its material and articulation controls. Gain, pan, gate, pickup, attachments and room processing still apply. Keep recordings and local paths outside public examples.
+For personal recordings, work on a separate copy. Keep `bank.json` with the ordered `hz` array. Replace the generated audio with your own dry WAV or FLAC files named `FIELD-STROKE-VELOCITY.wav`, for example `0-open-82.wav`. Remove unused synthetic layers from that copy if playback must be recording-only. Each stroke needs at least one matching layer, velocity 1–127. Use `0-open-rr01-82.flac` and `0-open-rr02-82.flac` for alternating takes. Nearest velocity is scaled, two-channel recordings retain their stereo image, and audio is resampled to 48 kHz. Keep consistent recording gain and trim leading silence. Strict banks reject layout or tuning mismatches. A library explicitly tagged `"match":"pitch"` uses the exact nominal frequency of each requested field across layouts. See [bank types and stereo controls](calibration.md#dry-attack-and-space). Bank playback replaces the synthesized strike including its material and articulation controls. Gain, pan, gate, pickup, attachments and room processing still apply. Keep recordings and local paths outside public examples.

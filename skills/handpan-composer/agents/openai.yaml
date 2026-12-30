@@ -1,4 +1,4 @@
 interface:
   display_name: "Handpan Composer"
-  short_description: "Compose for handpan, Hang and steel tongue drum"
-  default_prompt: "Use $handpan-composer to write a spacious original cue for handpan, Hang and tongue drum with a lingering stereo reverb, then export MP3, WAV, MIDI, tabs and stems."
+  short_description: "Create handpan samples and play with Omnichord and Stylophone"
+  default_prompt: "Use $handpan-composer to create an E Amara sample bank, then write an original cue with handpan, Omnichord and Stylophone. Export the mix, MIDI, stems and editable score."

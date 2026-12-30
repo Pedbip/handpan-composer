@@ -1,0 +1,10 @@
+{
+  "name": "handpan-composer",
+  "version": "1.0.0",
+  "description": "AI agents can compose for handpan, Hang and tongue drum and synthesize WAV, MP3 and MIDI locally.",
+  "author": {
+    "name": "Pedbip"
+  },
+  "homepage": "https://github.com/Pedbip/handpan-composer",
+  "repository": "https://github.com/Pedbip/handpan-composer"
+}

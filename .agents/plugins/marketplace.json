@@ -1,0 +1,20 @@
+{
+  "name": "pedbip-handpan",
+  "interface": {
+    "displayName": "Pedbip Handpan"
+  },
+  "plugins": [
+    {
+      "name": "handpan-composer",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Music"
+    }
+  ]
+}

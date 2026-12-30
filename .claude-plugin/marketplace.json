@@ -1,0 +1,16 @@
+{
+  "name": "pedbip-handpan",
+  "owner": {
+    "name": "Pedbip"
+  },
+  "plugins": [
+    {
+      "name": "handpan-composer",
+      "source": "./",
+      "description": "Compose Handpan scores, generate sample banks and render WAV, MP3 and MIDI with local Python."
+    }
+  ],
+  "metadata": {
+    "description": "Install the Handpan Composer skill for local music and sample generation."
+  }
+}

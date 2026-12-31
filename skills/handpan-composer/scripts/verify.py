@@ -5,12 +5,15 @@ import tempfile
 from pathlib import Path
 
 import faces
+import harmony
 import mido
 import numpy as np
 import soundfile as sf
 from handpan import arrange, audition, bank_export, patch, read, render, sampled, save
 from metal import PATCHES, PROFILES, SR, STROKES, project, room, space, strike
+from players import native_grid
 from scales import CATALOG, MODES, ROOT, mapping, table
+from tempo import TempoMap
 
 
 def check():
@@ -65,6 +68,60 @@ def check():
     print(
         f"{len(CATALOG)} catalog entries, {len(MODES)} modes, {sum(map(len, PATCHES.values()))} patches, {len(STROKES)} strokes and stereo decay passed"
     )
+
+
+def check_harmony():
+    full = patch({"mode": "chromatic", "root": "C3", "count": 24}, 440)
+    assert len(harmony.catalog(full)) == 12 * len(harmony.SHAPES) == 252
+    kurd = patch({"scale": "D Kurd"}, 440)
+    amara = patch({"scale": "E Amara 20"}, 440)
+    assert harmony.voicing(kurd, "Dm/A") == [1, 4, 6]
+    assert harmony.voicing(kurd, "Dm", "top") == [4, 6, 8]
+    assert harmony.voicing(amara, "Cmaj7") == [13, 0, 16, 1]
+    assert patch({"scale": "C Amara 20"}, 440)["bottomFields"] == amara["bottomFields"]
+    assert not harmony.catalog(patch({"scale": "hang-sadjagrama"}, 440))
+
+    def hits(at, symbol, **opts):
+        return arrange(
+            {
+                "tracks": [
+                    {
+                        "scale": "D Kurd",
+                        "bars": [[[at, {"chord": symbol, **opts}, 0.5, "soft"]]],
+                    }
+                ]
+            }
+        )[0][0]["events"]
+
+    assert [(tick, i) for tick, i, *_ in hits(0, "Dm", reverse=True)] == [
+        (0, 8),
+        (120, 6),
+        (240, 4),
+    ]
+    assert [e[0] for e in hits(1, "Dm", roll=0)] == [960] * 3
+    hp = {"bars": [{}, {"bpm": 90}], "bpm": 80, "a4": 440}
+    clock = TempoMap(hp)
+    for key in ("theremin", "seaboard"):
+        native = {}
+        native_grid(key, native, hp, clock)
+        assert native["tempoMap"][-1] == [4, 90]
+    for invalid in (
+        lambda: hits(0, "A"),
+        lambda: hits(0, "Dm/G"),
+        lambda: hits(3.75, "Dm"),
+        lambda: hits(0, "Dm", side="bottom"),
+        lambda: hits(0, "Dm", roll=-1),
+        lambda: native_grid("chiptune", {}, hp, clock),
+        lambda: native_grid(
+            "handmusic", {"bpm": 102}, hp, TempoMap({"bars": [{}], "bpm": 80})
+        ),
+    ):
+        try:
+            invalid()
+        except ValueError:
+            continue
+        raise AssertionError("Invalid chord or clock accepted")
+    print("Chord shapes, inversions, faces, roll timing and shared clocks passed")
 
 
 def check_projection():
@@ -298,6 +355,7 @@ def exports(folder):
 if __name__ == "__main__":
     check()
     check_faces()
+    check_harmony()
     check_projection()
     check_banks_and_clock()
     exports(sys.argv[1] if len(sys.argv) > 1 else "output/test")

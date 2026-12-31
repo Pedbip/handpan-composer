@@ -1,0 +1,57 @@
+{
+  "title": "Constellation", "bpm": 96, "meter": 4, "a4": 440, "seed": 33, "tail": 5.5,
+  "reverb": {"preset":"air","seconds":6,"mix":0.37},
+  "mix": {"handpanDb":0,"omnichordDb":-6,"stylophoneDb":-6,"chiptuneDb":-18,
+          "liven-ambientDb":-9,"handmusicDb":-10,"kaossilatorDb":-15,"seaboardDb":-11,"thereminDb":-13},
+  "tracks":[
+    {"name":"Two shells","instrument":"handpan","scale":"E Amara 20","tone":"ember",
+     "bars":[
+       [[0,"top:E3",0.71,"thumb"],[0.75,"top:B3",0.44],[1.46,"top:G4",0.56],[2.21,"top:F#4",0.41],[3.04,"top:E4",0.54]],
+       [[0,{"chord":"Cmaj7","roll":0.27},0.53],[2.05,"top:G4",0.44],[3.26,"bottom:C4",0.46]],
+       [[0,"bottom:G3",0.64],[1.38,"top:D4",0.4],[2.48,"top:B3",0.39]],
+       [[0,"bottom:D3",0.61],[1.5,"bottom:A3",0.42],[2.72,"top:F#4",0.48]],
+       [[0,"top:E3",0.68],[1.5,"top:G4",0.45],[2.26,"top:B4",0.49],[3.28,"top:A4",0.39]],
+       [[0,"bottom:C3",0.65],[1.75,"bottom:G3",0.48],[2.56,"top:E4",0.44]],
+       [[0,"bottom:D3",0.66],[1.46,"bottom:A3",0.44],[2.5,"top:D4",0.54],[3.28,"top:F#4",0.37]],
+       [[0,{"chord":"Em","roll":0.25},0.51],[2.12,"top:E3",0.52,"soft"]]
+     ]},
+    {"instrument":"hang","profile":"freepats","scale":"integral","gain":0.55,"pan":-0.2,
+     "bars":[[],[],[[0.52,"D4",0.5],[3,"B3",0.5]],[],[[2,"E4",0.5]],[],[[1,"A3",0.47]],[]]},
+    {"instrument":"tongue","tone":"octave","notes":["E3","G3","C4","D4","E4"],"gain":0.45,"pan":0.2,
+     "bars":[[],[[2.8,2,0.42]],[],[[3.31,3,0.49]],[],[[1.01,1,0.43]],[],[[1.56,4,0.42,"felt"]]]}
+  ],
+  "omnichord":{
+    "model":"om84","mode":"manual","output":"studio","pad":0.14,"sustain":1.15,
+    "bars":[{"chord":"-"},{"chord":"Cmaj7","sweeps":[[1.5,1,5,0.4,0.53]]},
+            {"chord":"G","sweeps":[[0.04,0,4,0.47,0.58]]},{"chord":"D","sweeps":[[0.26,1,3,0.33,0.48]]},
+            {"chord":"Em","sweeps":[[0.02,0,5,0.54,0.61]]},{"chord":"Cmaj7","sweeps":[[0,3,1,0.4,0.49]]},
+            {"chord":"D","sweeps":[[0.02,1,4,0.54,0.51]]},{"chord":"Em","hold":false,"chordLength":2.3,"sweeps":[[0.08,1,5,0.65,0.55]]}]
+  },
+  "stylophone":{"output":"studio","echo":0.06,"tracks":[
+    {"name":"Pulse","voice":"pluck","follow":"handpan","followGate":0.22,"gain":0.2,"pan":-0.18},
+    {"name":"Low roots","voice":"sub","follow":"root","gain":0.4,"send":0},
+    {"name":"Signal","voice":"classic","tone":"bright-pink","gain":0.32,"pan":0.19,
+     "bars":[[],[],[[1,"B4",0.4,0.55],[1.75,"A4",0.33,0.42],[2.36,"G4",0.9,0.54,10]],
+             [[0.68,"A4",0.52,0.43],[1.55,"F#4",0.45,0.49],[2.4,"E4",0.52,0.52]],[],[],[],[]]}
+  ]},
+  "liven-ambient":{"panel":true,"steps":32,"step":1,"tail":4,"layers":{
+     "drone":{"wave":"cedro","attack":1.2,"notes":[[1,"E2",6,0.38],[17,"E2",6,0.34],[29,"E2",2.6,0.32]]},
+     "pad":{"attack":0.6,"notes":[[5,["C4","G4","B4"],3,0.37],[9,["G3","D4","B4"],3,0.42],[17,["E3","B3","G4"],3,0.48],[29,["E3","B3","G4"],2,0.34]]}
+  }},
+  "kaossilator":{"scale":"MIP","key":"E4","tail":1.5,"tracks":[
+    {"name":"Ribbon","program":"L.00","events":[{"at":16.56,"dur":1.56,"xy":[[0,0.02,0.31],[0.6,0.22,0.45],[1.42,0.32,0.22]]},{"at":19.1,"dur":0.42,"x":0.2,"y":0.38}]}
+  ]},
+  "chiptune":{"bars":8,"tail":1,"profile":"contour","room":0.32,"tracks":[
+    {"id":"chip:glass-soft","pan":0.23,"notes":[[6.5,0.31,"G5",0.59],[7.25,0.3,"E5",0.64],[14.5,0.33,"A5",0.52],[15.25,0.3,"F#5",0.6],[22.25,0.46,"G5",0.53],[23.1,0.3,"B5",0.51]]}
+  ]},
+  "handmusic":{"body_only":true,"room":0.07,"humanize_ms":3,"tracks":[
+    {"name":"Hands","bars":[[],[],[[0,"@peito",0.53],[1,"@estalo",0.4],[2.52,"@coxa",0.47],[3,"@estalo",0.46]],[[0,"@peito",0.5],[1,"@estalo",0.39],[3,"@palma",0.35]],[[0,"@peito",0.48],[1,"@estalo",0.42],[2.5,"@coxa",0.44],[3,"@estalo",0.45]],[[0,"@peito",0.52],[1,"@estalo",0.41],[3,"@estalo",0.36]],[[0,"@peito",0.5],[1,"@estalo",0.39],[2.5,"@coxa",0.4]],[]]}
+  ]},
+  "seaboard":{"model":"rise-2","tone":"silk","notes":[
+      {"at":10,"note":"D5","dur":1.7,"press":[[0,0.1],[0.53,0.62],[1,0.14]]},
+      {"at":20,"note":"E5","dur":2.9,"press":[[0,0.14],[0.5,0.71],[1,0.11]]},
+      [28.5,"B4",1.56,0.42]]},
+  "theremin":{"tone":"veludo","tail":2.3,"phrases":[
+      {"at":23.5,"dur":4.2,"pitch":[[0,"B4"],[0.1,"B4"],[0.2,"A4"],[0.55,"A4"],[0.63,"F#4"],[0.9,"F#4"],[1,"E4"]],
+       "volume":[[0,0],[0.17,0.55],[0.6,0.38],[0.8,0.48],[1,0]],"vibrato":[12,5.2,1.1]}]}
+}

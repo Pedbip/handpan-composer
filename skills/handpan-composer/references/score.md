@@ -20,7 +20,7 @@ One to fifteen tracks. Each track has `bars` containing arrays of hits. Use `[]`
 
 The default end is the longest bar sequence plus `tail` seconds, normally at least 3.8 seconds or the room decay. `seconds` fixes the total duration, including `fade` (default up to 0.42 s). The renderer rejects attacks after the end. Short totals truncate releases. For a constant tempo, BPM = 60 × bars × quarters per bar / (seconds − tail).
 
-For Omnichord and Stylophone sessions, use [Play together](ensemble.md). A joint score can share meter, BPM, tempo changes, A4 and duration across the three engines. The renderer exports the mix, separate player WAVs and combined MIDI.
+For sessions with any of the eight companion libraries, use [Play together](ensemble.md). Check which players support tempo changes and alternate tuning before writing the common clock. The renderer exports the mix, separate player WAVs and combined MIDI.
 
 ## Hit and field syntax
 
@@ -31,6 +31,21 @@ For side-specific addresses, lower controls, measured profiles or multi-take pla
 - `open` rings freely. `finger` is sharper, `thumb` has more body, `soft` rounds the attack. `mute` has a short decay. `harmonic` and `octave` bring out the octave. `fifth` emphasizes the third partial, an octave and a fifth above the base.
 - `slap`, `rim` and `gu` trigger percussive body, rim and cavity models. Use field 0 as the reference. `felt` is gentle, `mallet` and `rubber` use the same rubber model. Use [attachments](accessories.md) as independent hits or layers.
 - A track's `stroke` default is `open` or `rubber` for tongue drum. `gain` 0–3, `pan` −1 to 1, `sustain` 0.12–3, `brightness` 0.1–3, `coupling` 0–3, `send` 0–2. All default to 1 except centered pan. Seed is a nonnegative integer. `a4` is 380–490 Hz globally or per track, default 440. See [layout selection](library.md).
+
+## Chord fields
+
+Run `python scripts/handpan.py --chords "D Kurd"` for every matching symbol or append `--chord Dm/A` for an inversion. Filter with `--side top` or `--side bottom`. Open [the complete voicing index](chords.csv) for ready-to-play notes and local positions. Regenerate it with `--tables --out output`.
+
+Use a letter A through G, an optional sharp or flat, then one of the following suffixes. Plain major has no suffix. The other choices are `5 m dim aug sus2 sus4 6 m6 7 maj7 m7 m7b5 dim7 mMaj7 7sus4 add9 madd9 9 maj9 m9`. Use `--models` for semitone formulas. A slash selects the lowest sounding chord member. Suffixes are case sensitive. For instance `Dm7` and `DmMaj7` have different sevenths.
+
+```json
+{"tracks":[{"scale":"E Amara 20","bars":[[
+  [0,{"chord":"Cmaj7","roll":0.27},0.53,"soft"],
+  [2,{"chord":"Em","side":"top","reverse":true,"roll":0.2},0.48]
+]]}]}
+```
+
+The engine searches the chosen face or both by default. It uses one field per pitch class and ranks solutions by root bass, narrow span, then low register. Ninths may fold into the lower octave. A slash bass must be available below the other notes. Detuned fields are skipped. Missing notes raise an error. Spell exact voicings, doublings and microtones with field numbers. For Cmaj7 above, play bottom C3, top E3, bottom G3 and top B3. `roll` is the spacing in quarter beats, default 0.125. Zero creates a block attack. `reverse` reverses the playing order. All contacts must start within that bar. Velocity, stroke and optional gate apply to each field. Use individual events for unequal accents and unpitched strokes.
 
 ## Space and exports
 

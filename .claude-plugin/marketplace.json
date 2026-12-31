@@ -7,10 +7,10 @@
     {
       "name": "handpan-composer",
       "source": "./",
-      "description": "An AI agent skill for Codex and Claude Code to compose original handpan, Hang and steel tongue drum music in Python. Generate samples, play both sides and perform with Omnichord, Stylophone and synths. Export WAV, MP3, MIDI, tabs, stems and editable JSON offline."
+      "description": "An AI agent skill for Codex and Claude Code to compose original handpan, Hang and steel tongue drum music in Python. Find playable chords, play both faces, create samples and arrange nine Composer libraries with Stylophone synths. Export WAV, MP3, MIDI, tabs, stems and editable JSON offline."
     }
   ],
   "metadata": {
-    "description": "Install Handpan Composer for native sample generation and solo or ensemble scores."
+    "description": "Install Handpan Composer for chord maps, sample design and nine-library arrangements."
   }
 }

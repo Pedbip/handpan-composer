@@ -7,8 +7,10 @@ import math
 from pathlib import Path
 
 import faces
+import harmony
 import mido
 import numpy as np
+import players
 import pyloudnorm as pyln
 import soundfile as sf
 from metal import (
@@ -140,7 +142,7 @@ def arrange(s):
     for t in tracks:
         events = []
         for bar, hits in enumerate(t["bars"]):
-            for hit in hits:
+            for hit in harmony.expand(t, hits, beats):
                 if not isinstance(hit, list) or not 2 <= len(hit) <= 5:
                     raise ValueError(
                         f"Expected [beat, field, velocity?, stroke?, gate?], got {hit}"
@@ -508,15 +510,19 @@ def main():
     choice = cli.add_mutually_exclusive_group(required=True)
     for name in ("demo", "models", "tables", "accessories"):
         choice.add_argument("--" + name, action="store_true")
+    choice.add_argument("--players", "--companions", action="store_true")
+    cli.add_argument("--composer-dir", action="append", default=[], metavar="NAME=PATH")
     choice.add_argument("--scales", nargs="?", const="", metavar="SEARCH")
     choice.add_argument("--score", type=Path)
     choice.add_argument("--audition", metavar="SCALE")
     choice.add_argument("--make-bank", metavar="RECIPE_OR_SOUND")
     cli.add_argument("--recipe", type=Path)
-    for player in ("omnichord", "stylophone"):
+    for player in players.PLAYERS:
         cli.add_argument("--" + player + "-dir", type=Path)
         cli.add_argument("--" + player + "-score", type=Path)
     choice.add_argument("--layout", metavar="SCALE")
+    choice.add_argument("--chords", metavar="SCALE")
+    cli.add_argument("--chord", metavar="SYMBOL")
     cli.add_argument("--side", choices=["top", "bottom", "both"], default="both")
     cli.add_argument("--profile", choices=PROFILES)
     cli.add_argument("--instrument")
@@ -533,16 +539,50 @@ def main():
         cli.error("Set sample design in --recipe and apply mix options on playback")
     if a.recipe and not a.make_bank:
         cli.error("--recipe modifies a --make-bank selection")
-    if (
-        any([a.omnichord_dir, a.stylophone_dir, a.omnichord_score, a.stylophone_score])
-        and not a.score
-    ):
-        cli.error("Use a handpan --score with companion options")
+    paths = {
+        key: getattr(a, key.replace("-", "_") + "_score") for key in players.PLAYERS
+    }
+    dirs = {key: getattr(a, key.replace("-", "_") + "_dir") for key in players.PLAYERS}
+    for spec in a.composer_dir:
+        player, sep, path = spec.partition("=")
+        if player not in dirs or not sep or not path or dirs[player]:
+            cli.error("Use --composer-dir NAME=PATH once per companion")
+        dirs[player] = Path(path)
+        setattr(a, player.replace("-", "_") + "_dir", dirs[player])
+    if any(paths.values()) and not a.score:
+        cli.error("Import companion scores with --score")
+    if any(dirs.values()) and not (a.score or a.players):
+        cli.error("Use companion paths with --score or --players")
+    if a.chord and not a.chords:
+        cli.error("Use --chord with --chords SCALE")
     try:
-        if not a.audition and (a.side != "both" or a.profile):
+        if a.players:
+            report = {}
+            for player, folder in dirs.items():
+                try:
+                    report[player] = str(players.locate(player, folder))
+                except FileNotFoundError:
+                    report[player] = None
+            print(json.dumps(report, indent=2))
+            return
+        if not a.audition and (a.side != "both" and not a.chords or a.profile):
             cli.error(
-                "Use --side and --profile with --audition, or set fields and profile in the score"
+                "Use --side with --chords or --audition. Use --profile with --audition"
             )
+        if a.chords:
+            t = patch({"scale": a.chords}, 440)
+            if a.chord:
+                ids = harmony.voicing(t, a.chord, a.side)
+                data = {
+                    "chord": a.chord,
+                    "notes": [label(t["fields"][i]) for i in ids],
+                    "positions": [t["positions"][i] for i in ids],
+                    "fields": ids,
+                }
+            else:
+                data = harmony.catalog(t, a.side)
+            print(json.dumps(data, indent=2))
+            return
         if a.layout:
             print(json.dumps(faces.layout(patch({"scale": a.layout}, 440)), indent=2))
             return
@@ -552,6 +592,8 @@ def main():
                     {
                         "instruments": {k: list(v) for k, v in PATCHES.items()},
                         "modes": list(MODES),
+                        "chords": harmony.SHAPES,
+                        "partners": list(players.PLAYERS),
                         "profiles": {k: v["instrument"] for k, v in PROFILES.items()},
                         "strokes": STROKES,
                         "reverb": list(ROOMS),
@@ -575,6 +617,19 @@ def main():
             cli.error("--out is required")
         if a.tables:
             a.out.mkdir(exist_ok=True, parents=True)
+            with (a.out / "chords.csv").open("w", encoding="utf-8", newline="") as fp:
+                w = csv.writer(fp)
+                w.writerow(["layout", "chord", "notes", "positions"])
+                for code in CATALOG:
+                    for result in harmony.catalog(patch({"scale": code}, 440)):
+                        w.writerow(
+                            [
+                                code,
+                                result["chord"],
+                                " ".join(result["notes"]),
+                                " ".join(result["positions"]),
+                            ]
+                        )
             with (a.out / "fields.csv").open("w", encoding="utf-8", newline="") as fp:
                 writer = csv.writer(fp)
                 writer.writerow(
@@ -627,10 +682,7 @@ def main():
         if a.reverb:
             s["reverb"] = a.reverb
         banks = {k: Path(v) for k, v in (pair.split("=", 1) for pair in a.samples)}
-        for player, path in (
-            ("omnichord", a.omnichord_score),
-            ("stylophone", a.stylophone_score),
-        ):
+        for player, path in paths.items():
             if path:
                 if player in s:
                     cli.error(f"Duplicate {player} score")
@@ -639,14 +691,12 @@ def main():
                     from session import import_clock
 
                     import_clock(s, s[player], read(path.with_suffix(".tempo.json")))
-        if "omnichord" in s or "stylophone" in s:
+        if any(key in s for key in players.PLAYERS):
             from session import perform
 
             perform(s, a, banks, arrange, render, save)
-        elif a.omnichord_dir or a.stylophone_dir:
-            cli.error(
-                "Include a companion part or pass --omnichord-score or --stylophone-score"
-            )
+        elif any(dirs.values()):
+            cli.error("Include a companion part or pass its score on the command line")
         else:
             render(s, a.out, a.mp3, a.stems, banks)
     except (

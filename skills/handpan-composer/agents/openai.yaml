@@ -1,4 +1,4 @@
 interface:
   display_name: "Handpan Composer"
-  short_description: "Create handpan samples and play with Omnichord and Stylophone"
-  default_prompt: "Use $handpan-composer to create an E Amara sample bank, then write an original cue with handpan, Omnichord and Stylophone. Export the mix, MIDI, stems and editable score."
+  short_description: "Play both faces, build chords and arrange nine libraries"
+  default_prompt: "Use $handpan-composer to find chords on E Amara 20, generate a sample bank and write an original cue with a Stylophone synth following the lower and upper fields. Export the score, WAV, MP3, MIDI and stems."

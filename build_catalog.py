@@ -16,7 +16,8 @@ sys.path.insert(
 )
 import numpy as np
 import soundfile as sf
-from handpan import audition, render
+from handpan import audition, patch, render
+from harmony import catalog
 from scales import CATALOG, label, mapping
 from scipy.signal import resample_poly
 
@@ -59,6 +60,12 @@ def clip(code):
         "tone": tone,
         "source": row["source"],
         "notes": list(map(label, mapping({"scale": code}))),
+        "chords": {
+            c["chord"]: "   ·   ".join(
+                f"{n} ({pos})" for n, pos in zip(c["notes"], c["positions"])
+            )
+            for c in catalog(patch({"scale": code}, 440))
+        },
         "audio": base64.b64encode(mp3.read_bytes()).decode(),
     }
 

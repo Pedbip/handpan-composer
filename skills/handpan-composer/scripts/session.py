@@ -2,7 +2,6 @@
 
 import copy
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -14,32 +13,9 @@ import numpy as np
 import pyloudnorm as pyln
 import soundfile as sf
 from metal import SR
-from scales import ROOT, number
+from players import EXTRA, align, append_ports, follow, locate, native_grid, produce
+from scales import number
 from tempo import PPQ, TempoMap, meter_beats
-
-
-def locate(player, folder):
-    # Only explicit CLI paths or known installs may select programs.
-    skill = player + "-composer"
-    roots = (
-        [folder.expanduser()]
-        if folder
-        else [
-            ROOT.parent / skill,
-            Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-            / "skills"
-            / skill,
-            Path.home() / ".claude" / "skills" / skill,
-        ]
-    )
-    for root in roots:
-        for base in (root, root / "skills" / skill):
-            cli = (
-                base / "scripts" / ("omni.py" if player == "omnichord" else "stylo.py")
-            )
-            if cli.is_file():
-                return cli.resolve()
-    raise FileNotFoundError(f"Install {skill} or pass --{player}-dir PATH")
 
 
 def share(target, key, value):
@@ -64,8 +40,9 @@ def import_clock(score, stylo, grid):
             stylo[k] = grid[k]
 
 
-def prepare(score, arrange):
+def prepare(score, arrange, extra=None):
     hp = copy.deepcopy(score)
+    hp.setdefault("tracks", [])
     om = hp.pop("omnichord", None)
     st = hp.pop("stylophone", None)
     settings = hp.pop("mix", {})
@@ -74,8 +51,9 @@ def prepare(score, arrange):
         "omnichordDb",
         "stylophoneDb",
         "lufs",
+        *(key + "Db" for key in EXTRA),
     }:
-        raise ValueError("mix accepts handpanDb, omnichordDb, stylophoneDb and lufs")
+        raise ValueError("Use a player ID followed by Db, or lufs")
     if om is not None:
         if (
             not isinstance(om, dict)
@@ -94,12 +72,33 @@ def prepare(score, arrange):
     if (
         st is not None
         and om is None
-        and any("follow" in t for t in st.get("tracks", [st]))
+        and any(
+            "follow" in t and t["follow"] not in ("handpan", *EXTRA)
+            for t in st.get("tracks", [st])
+        )
     ):
         raise ValueError(
             "follow needs an Omnichord score. Otherwise supply written bars."
         )
-    if om is None and st is None:
+    if st is not None:
+        for track in st.get("tracks", [st]):
+            if "followPart" in track:
+                key = track.pop("followPart")
+                if key not in ("handpan", *EXTRA) or "follow" in track:
+                    raise ValueError(
+                        "Choose one player ID for followPart or use follow for Omnichord"
+                    )
+                track["follow"] = key
+                if "followGate" not in track:
+                    track.setdefault("triggerGate", 0.32)
+            if "triggerGate" in track:
+                if (
+                    track.get("follow") not in ("handpan", *EXTRA)
+                    or "followGate" in track
+                ):
+                    raise ValueError("Use one triggerGate on a player follower")
+                track["followGate"] = track.pop("triggerGate")
+    if om is None and st is None and not extra:
         raise ValueError("Missing companion score")
     for part in (om, st):
         if part is None:
@@ -139,7 +138,31 @@ def prepare(score, arrange):
                     share(a, key, b[key])
                 if key in a:
                     share(b, key, a[key])
-    _, clock, duration, _ = arrange(hp)
+    if hp["tracks"]:
+        _, clock, duration, _ = arrange(hp)
+    else:
+        if not n:
+            raise ValueError("Set the session length with bars, such as [{},{}]")
+        if set(hp) - {
+            "title",
+            "seed",
+            "a4",
+            "bpm",
+            "meter",
+            "bars",
+            "seconds",
+            "tail",
+            "tempoMap",
+            "tracks",
+        }:
+            raise ValueError(
+                "Unexpected global option for a session without handpan tracks"
+            )
+        clock = TempoMap(hp)
+        duration = hp.get(
+            "seconds",
+            clock.at(n * meter_beats(hp)) + number(hp.get("tail", 4), 0, 60, "tail"),
+        )
     number(duration, 1, 600, "session seconds")
     hp["seconds"] = duration
     if om is not None:
@@ -165,6 +188,32 @@ def run(*args):
         ) from exc
 
 
+def expand_cross(cli, folder):
+    """Ask the installed panel for its actual events and give Cross written notes."""
+    sys.path.insert(0, str(cli.parent))
+    import duet
+    import omni
+
+    path = folder / "omnichord.json"
+    score = json.loads(path.read_text(encoding="utf-8"))
+    events, _ = omni.arrange(score)
+    st = score["stylophone"]
+    for track in st.get("tracks", [st]):
+        if track.get("voice") == "cross" and "follow" in track:
+            if "bars" in track:
+                raise ValueError("Choose follow or written Cross bars")
+            request = {
+                "voice": "pluck",
+                "follow": track.pop("follow"),
+                "shift": track.pop("shift", 0),
+            }
+            duet.follow(request, events, len(score["bars"]), meter_beats(score))
+            track["bars"] = request["bars"]
+    path.write_text(
+        json.dumps(score, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+
 def stylo_worker(cli, folder):
     sys.path.insert(0, str(cli.parent))
     import stylo
@@ -185,8 +234,12 @@ def stylo_worker(cli, folder):
         mid.save(folder / "partner.mid")
 
 
-def combine(folder, out):
+def combine(folder, out, keys=()):
     hp = mido.MidiFile(folder / "handpan.mid", charset="utf-8")
+    if not (folder / "partner.mid").exists():
+        append_ports(hp, folder, keys)
+        hp.save(out)
+        return
     partner = mido.MidiFile(folder / "partner.mid")
 
     def clock(mid):
@@ -219,11 +272,20 @@ def combine(folder, out):
             if hasattr(msg, "channel"):
                 msg.channel = ch
     hp.tracks.extend(partner.tracks[1:])
+    append_ports(hp, folder, keys)
     hp.save(out)
 
 
 def perform(score, args, banks, arrange, render, save):
-    hp, om, st, mix = prepare(score, arrange)
+    extra = {key: copy.deepcopy(score[key]) for key in EXTRA if key in score}
+    hp, om, st, mix = prepare(
+        {k: v for k, v in score.items() if k not in extra}, arrange, extra
+    )
+    clock = TempoMap(hp)
+    programs = {}
+    for key, data in extra.items():
+        native_grid(key, data, hp, clock)
+        programs[key] = locate(key, getattr(args, key.replace("-", "_") + "_dir"))
     dest = args.out
     dest.parent.mkdir(parents=True, exist_ok=True)
     if any(f.name.startswith(dest.name + ".") for f in dest.parent.iterdir()):
@@ -233,18 +295,36 @@ def perform(score, args, banks, arrange, render, save):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         out = folder / "mix"
-        render(hp, folder / "handpan", stems=args.stems, banks=banks)
-        files = {"handpan": "handpan"}
+        files = {}
+        if hp["tracks"]:
+            render(hp, folder / "handpan", stems=args.stems, banks=banks)
+            files["handpan"] = "handpan"
+        else:
+            from handpan import notation
+
+            save(folder / "handpan.score.json", hp)
+            notation(hp, [], clock, hp["seconds"], folder / "handpan")
+        paths = {
+            key: produce(key, programs[key], data, folder, save)
+            for key, data in extra.items()
+        }
+        if st is not None:
+            follow(st, hp, folder, arrange, set(files) | set(extra))
         if omni:
             save(folder / "omnichord.json", om)
-            extra = ["--stylophone-dir", stylo.parents[1]] if stylo else []
+            if st and any(
+                t.get("voice") == "cross" and "follow" in t
+                for t in st.get("tracks", [st])
+            ):
+                run(Path(__file__).resolve(), "cross", omni, folder)
+            stylo_args = ["--stylophone-dir", stylo.parents[1]] if stylo else []
             run(
                 omni,
                 "--score",
                 folder / "omnichord.json",
                 "--out",
                 folder / "partner",
-                *extra,
+                *stylo_args,
             )
             if stylo:
                 files.update(
@@ -252,7 +332,7 @@ def perform(score, args, banks, arrange, render, save):
                 )
             else:
                 files["omnichord"] = "partner"
-        else:
+        elif stylo:
             save(folder / "stylophone.json", st)
             save(
                 folder / "stylophone.tempo.json",
@@ -264,8 +344,15 @@ def perform(score, args, banks, arrange, render, save):
             )
             run(Path(__file__).resolve(), stylo, folder)
             files["stylophone"] = "partner"
-        combine(folder, out.with_suffix(".mid"))
+        combine(folder, out.with_suffix(".mid"), extra)
         layers = {}
+        for key, path in paths.items():
+            y = align(path, round(hp["seconds"] * SR))
+            if y.shape[1] == 1:
+                y = np.repeat(y, 2, axis=1) / np.sqrt(2)
+            layers[key] = y * 10 ** (
+                number(mix.get(key + "Db", 0), -60, 12, key + "Db") / 20
+            )
         for name, file in files.items():
             y, sr = sf.read(folder / (file + ".wav"), always_2d=True)
             if (
@@ -302,9 +389,11 @@ def perform(score, args, banks, arrange, render, save):
                     subtype="FLOAT",
                 )
         for f in folder.iterdir():
+            if not hp["tracks"] and f.name.startswith("handpan."):
+                continue
             if f.name.startswith("mix."):
                 suffix = f.name[3:]
-            elif f.suffix in (".json", ".mid", ".txt"):
+            elif f.suffix in (".json", ".mid", ".txt", ".csv"):
                 label = (
                     "omnichord"
                     if omni and not stylo
@@ -327,4 +416,7 @@ def perform(score, args, banks, arrange, render, save):
 
 
 if __name__ == "__main__":
-    stylo_worker(*map(Path, sys.argv[1:]))
+    if sys.argv[1] == "cross":
+        expand_cross(*map(Path, sys.argv[2:]))
+    else:
+        stylo_worker(*map(Path, sys.argv[1:]))

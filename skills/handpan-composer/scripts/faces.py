@@ -2,7 +2,7 @@
 
 import math
 
-from scales import ALIASES, key, label, midi
+from scales import ALIASES, CATALOG, key, label, midi
 
 # Insertion order is global field order. A lower pitch need not be on the underside.
 BOTTOM = {
@@ -31,6 +31,9 @@ SPECIAL = {"gu", "guing", "shell"}
 def assign(p):
     code = key(p.get("scale", ""))
     code = ALIASES.get(code, code)
+    if code not in CATALOG:
+        model = code.partition("-")[2]
+        code = ALIASES.get(model, model)
     indices = p.get("bottomFields", BOTTOM.get(code, []))
     n = len(p["fields"])
     if (

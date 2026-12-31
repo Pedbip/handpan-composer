@@ -10,6 +10,10 @@
 
 See [two-sided layouts and measured timbres](calibration.md) for separate top and bottom note addresses.
 
+## Chord lookup
+
+The [voicing index](chords.csv) gives 7,342 layout and symbol pairs. Read the pitches and matching positions left to right. This is one default voicing per match. See [chord fields](score.md#chord-fields) for inversions, partial layouts and custom builds. The microtonal `hang-sadjagrama` layout has no complete match among the 21 equal-tempered shapes. Use field numbers for its intervals.
+
 ## Locate the exact instrument
 
 `--scales` lists all entries. Filter by name, family, source key or note. `--tables --out output` creates an expanded CSV with pitches, frequencies at 440 and 432 Hz, and tabs. Field 0 is the first entry, usually the Ding on a handpan. Indices describe score order rather than physical orientation. Layouts can contain lower notes after the top fields.

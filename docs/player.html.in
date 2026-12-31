@@ -1,24 +1,31 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Handpan Composer · Escalas</title>
+<title>Handpan Composer · Scales</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1030px;background:#10191d;color:#f7efe2;font:16px/1.48 system-ui;padding:4vw 5vw 0}h1,h2,p{margin:0}h1{font:clamp(34px,6vw,60px) Georgia;letter-spacing:-.04em}header{padding:22px 0 30px}header p{max-width:640px;color:#bac8ca;margin-top:12px}small,b,label,span{display:block}small{letter-spacing:.16em;font-size:11px;color:#e9bd86;text-transform:uppercase;margin-bottom:10px}
 nav,section{display:flex;gap:12px;flex-wrap:wrap}label{flex:auto;font-size:13px;color:#c6d5d7}input,select,button,a{color:inherit;border:1px solid #465358;background:#1a282e;border-radius:9px;font:inherit;padding:12px;text-decoration:none}input,select{display:block;width:100%;font-size:16px;margin-top:6px}nav label:first-child{flex:3 1 210px}button,a{cursor:pointer}button:hover,a:hover,button[aria-pressed=true]{border-color:#e9bd86;background:#253336}section{margin-top:12px}section button,a{font-size:14px;color:#f0c997;padding:8px 13px}#results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,325px),1fr));gap:10px;padding-bottom:28px}#results button{text-align:left;padding:16px}#results b{font-size:18px;color:#f7efe2;display:flex;justify-content:space-between;gap:10px}b:after{content:'▶';font-size:14px;color:#edc597}#results span{font-size:14px;margin-top:9px;color:#aebfc1;font-variant-numeric:tabular-nums}#results small{letter-spacing:.06em;margin-bottom:6px}#total{margin:24px 0 12px;color:#bfd2d2}footer{position:sticky;bottom:0;padding:14px 0;background:#10191dfc;border-top:1px solid #495a5f;display:flex;flex-wrap:wrap;align-items:center;gap:10px}footer div{flex:1;min-width:130px}footer small{margin:0}audio{width:100%;height:40px}#now{font-weight:600}#now:after{content:none}
+#shape{width:auto;margin:0;padding:6px 9px}#grip{font:13px/1.5 system-ui;color:#eac18d;flex:2 1 230px}#results button[aria-pressed=true]{border-color:#edc597}
 </style>
-<header><small>Handpan Composer &nbsp; / &nbsp; 01</small><h1>Escalas de metal</h1><p>Escolha uma afinação para ouvir a primeira nota, as outras notas e a volta ao início. As prévias são sintetizadas com reverb estéreo e funcionam sem internet.</p></header>
-<nav><label>Buscar escala, nota ou fonte<input type="search" id="q" placeholder="Ex. E Amara, F#4, Pygmy"></label>
-<label>Instrumento<select id="family"><option value="">Todos</option><option value="handpan">Handpan</option><option value="hang">Hang</option><option value="tongue">Tongue drum</option></select></label>
-<label>Notas<select id="count"><option value="">Todas</option></select></label></nav>
-<section><button>D Kurd</button><button>E Amara</button><button>E La Sirena</button><button>Limpar</button></section>
+<header><small>Handpan Composer &nbsp; / &nbsp; 01</small><h1>Scales and chords</h1><p>Select a tuning to hear the fields in order and return to the first note. Choose a chord to see its pitches and where to play them. The synthesized previews work offline.</p></header>
+<nav><label>Search scale, pitch or source<input type="search" id="q" placeholder="Try E Amara, F#4, Pygmy"></label>
+<label>Instrument<select id="family"><option value="">All</option><option value="handpan">Handpan</option><option value="hang">Hang</option><option value="tongue">Tongue drum</option></select></label>
+<label>Fields<select id="count"><option value="">All</option></select></label></nav>
+<section><button>D Kurd</button><button>E Amara</button><button>E La Sirena</button><button>Clear</button></section>
 <p id="total" aria-live="polite"></p><main id="results"></main>
-<footer><div><small id="timbre"></small><b id="now"></b></div><a id="dl">Baixar MP3</a><audio controls id="player"></audio></footer>
+<footer><div><small id="timbre"></small><b id="now"></b></div><select aria-label="Playable chord" id="shape"></select><output id="grip" aria-live="polite"></output><a id="dl">Save MP3</a><audio controls id="player"></audio></footer>
 <script>
 const data=__DATA__, el=id=>document.getElementById(id), names={handpan:'Handpan',hang:'Hang',tongue:'Tongue drum'};
 const title=r=>r.id.replace('elaia-la-sirena','e-la-sirena').replace(/^([a-g])s-/,'$1#-').replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 let chosen=data[0];
 function selectClip(r,play){
 chosen=r;
+const menu=el('shape'),last=menu.value;
+menu.replaceChildren(...Object.keys(r.chords).map(c=>new Option(c,c)));
+menu.disabled=!menu.length;
+if(Object.hasOwn(r.chords,last))menu.value=last;
+menu.onchange=()=>{el('grip').textContent=r.chords[menu.value]||'Microtonal tuning. Play individual fields.'};
+menu.onchange();
 el('now').textContent=title(r);el('timbre').textContent=names[r.family]+' · '+r.tone;
 el('player').src='data:audio/mpeg;base64,'+r.audio;
 el('dl').download=r.id+'.mp3';el('dl').href=el('player').src;
@@ -29,13 +36,13 @@ for(let n of [...new Set(data.map(r=>r.notes.length))].sort((a,b)=>a-b))el('coun
 function show(){
 let q=el('q').value.trim().toLowerCase().replace('la siena','la sirena'),f=el('family').value,n=el('count').value;
 let rows=data.filter(r=>(!f||r.family===f)&&(!n||r.notes.length===+n)&&[r.id,title(r),r.notes.join(' '),r.source,r.tone].some(t=>(' '+t.toLowerCase()).includes(' '+q)));
-el('total').textContent=rows.length+' de '+data.length+' afinações e variantes';
+el('total').textContent=rows.length+' of '+data.length+' tunings and variants';
 el('results').replaceChildren(...rows.map(r=>{
 let b=document.createElement('button');b.dataset.id=r.id;b.setAttribute('aria-pressed',chosen===r);b.onclick=()=>selectClip(r,true);
-for(const [tag,t] of [['small',names[r.family]+' · '+r.notes.length+' notas · '+r.source],['b',title(r)],['span',r.notes.join('  ·  ')]]){
+for(const [tag,t] of [['small',names[r.family]+' · '+r.notes.length+' fields · '+r.source],['b',title(r)],['span',r.notes.join('  ·  ')]]){
 let e=document.createElement(tag);e.textContent=t;b.append(e)}return b}));
 }
 document.querySelectorAll('input,select').forEach(x=>x.oninput=show);
-document.querySelectorAll('section button').forEach(b=>b.onclick=()=>{el('q').value=b.textContent==='Limpar'?'':b.textContent;el('family').value=el('count').value='';show()});
+document.querySelectorAll('section button').forEach(b=>b.onclick=()=>{el('q').value=b.textContent==='Clear'?'':b.textContent;el('family').value=el('count').value='';show()});
 show();selectClip(chosen,false)
 </script></html>

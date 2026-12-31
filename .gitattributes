@@ -3,5 +3,6 @@
 *.mid binary
 *.wav binary
 *.html -diff
+/Handpan.html linguist-generated=true
 *.flac binary
 *.raw binary
